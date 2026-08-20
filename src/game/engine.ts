@@ -19,6 +19,7 @@ export interface HudState {
   best: number;
   powder: number; // 0..100
   armed: boolean;
+  inCone: boolean; // armed gun can actually bear on the aim point
   sailing: boolean;
   windDeg: number;
 }
@@ -46,6 +47,15 @@ const lerpAngle = (a: number, b: number, t: number) => {
   if (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 };
+/** shortest signed difference a−b wrapped to (−π, π] */
+const angDelta = (a: number, b: number) => {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+};
+/** realistic carriage traverse: a broadside piece trains ~45° either side of the beam */
+const CANNON_TRAVERSE = Math.PI / 4;
 
 /** Ballistics: v=30, g=20. Flat-root launch elevation for a target `d` away
  *  horizontally and `h` below the muzzle (negative theta = depressed shot). */
@@ -543,6 +553,7 @@ export function createGame(
     recoil: number;
     flashT: number;
     localPos: THREE.Vector3;
+    inCone: boolean;
   }
   const cannons: Cannon[] = [];
   {
@@ -594,7 +605,7 @@ export function createGame(
         cannons.push({
           anchor, yawG, pitchG, muzzle, barrelMat: bMat, flash, side,
           yawTarget: 0, elev: 0.2, cooldown: 0, recoil: 0, flashT: 0,
-          localPos: new THREE.Vector3(cx, 0, z),
+          localPos: new THREE.Vector3(cx, 0, z), inCone: true,
         });
       }
     }
@@ -917,6 +928,26 @@ export function createGame(
   const reticlePos = new THREE.Vector3(14, 0, 10);
   const aimPoint = new THREE.Vector3(14, 0, 10);
 
+  /* firing-arc fan projected on the water for the armed gun */
+  const fanMesh = (() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.absarc(0, 0, 44, -CANNON_TRAVERSE - Math.PI / 2, CANNON_TRAVERSE - Math.PI / 2, false);
+    shape.closePath();
+    const g = new THREE.ShapeGeometry(shape, 28);
+    g.rotateX(-Math.PI / 2); // fan now opens toward local +Z (broadside of a starboard gun)
+    const m = new THREE.Mesh(
+      g,
+      new THREE.MeshBasicMaterial({
+        color: 0xe8b34b, transparent: true, opacity: 0.1, side: THREE.DoubleSide,
+        depthWrite: false, blending: THREE.AdditiveBlending,
+      })
+    );
+    m.visible = false;
+    scene.add(m);
+    return m;
+  })();
+
   /* ------------------------------- state -------------------------------- */
   let sailing = false;
   let gold = 0;
@@ -938,6 +969,10 @@ export function createGame(
   const keys = new Set<string>();
   const mouse = new THREE.Vector2(0, 0);
   let orbitDrag = false;
+  let ldrag = false;
+  let moved = false;
+  let downX = 0;
+  let downY = 0;
   let lastPX = 0;
   let lastPY = 0;
 
@@ -977,10 +1012,10 @@ export function createGame(
     c.recoil = 1;
     c.flashT = 0.1;
     c.elev = theta;
-    // yaw toward aim
+    // yaw toward aim (carriage can only traverse its arc)
     const baseYaw = c.side > 0 ? 0 : Math.PI;
     const worldYaw = Math.atan2(dx, dz);
-    c.yawTarget = clamp(lerpAngle(0, worldYaw - baseYaw, 1), -1.05, 1.05);
+    c.yawTarget = clamp(angDelta(worldYaw, baseYaw), -CANNON_TRAVERSE, CANNON_TRAVERSE);
     shots++;
     powder = Math.max(0, powder - 34);
     shake = Math.min(shake + 0.5, 0.8);
@@ -1005,6 +1040,11 @@ export function createGame(
     if (powder < 34) {
       sfx.dry();
       toast("The powder is wet! Give it a moment.", "warn");
+      return;
+    }
+    if (!c.inCone) {
+      sfx.dry();
+      toast("That piece won't train so far — bear off, or man another gun!", "warn");
       return;
     }
     fireCannon(c, aimPoint.clone());
@@ -1051,24 +1091,34 @@ export function createGame(
   const onPointerMove = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
     mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    if (orbitDrag) {
-      camYaw -= (e.clientX - lastPX) * 0.005;
-      camPitch = clamp(camPitch + (e.clientY - lastPY) * 0.004, 0.15, 1.15);
+    if (orbitDrag || ldrag) {
+      if (Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) > 7) moved = true;
+      if (moved) {
+        camYaw -= (e.clientX - lastPX) * 0.0055;
+        camPitch = clamp(camPitch + (e.clientY - lastPY) * 0.0042, 0.14, 1.25);
+      }
       lastPX = e.clientX;
       lastPY = e.clientY;
     }
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button === 2) {
-      orbitDrag = true;
-      lastPX = e.clientX;
-      lastPY = e.clientY;
-    } else if (e.button === 0) {
-      tryFire();
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer capture unsupported — drag still works over the canvas */
     }
+    if (e.button === 2 || e.button === 1) orbitDrag = true;
+    else if (e.button === 0) ldrag = true;
+    downX = lastPX = e.clientX;
+    downY = lastPY = e.clientY;
+    moved = false;
   };
   const onPointerUp = (e: PointerEvent) => {
-    if (e.button === 2) orbitDrag = false;
+    if (e.button === 2 || e.button === 1) orbitDrag = false;
+    if (e.button === 0) {
+      if (!moved) tryFire();
+      ldrag = false;
+    }
   };
   const onWheel = (e: WheelEvent) => {
     camDist = clamp(camDist + e.deltaY * 0.012, 9, 26);
@@ -1261,7 +1311,7 @@ export function createGame(
 
   /* ------------------------------ main loop ----------------------------- */
   const clock = new THREE.Clock();
-  const hudSnapshot: HudState = { gold: 0, hits: 0, shots: 0, streak: 0, best: 0, powder: 100, armed: false, sailing: false, windDeg: 0 };
+  const hudSnapshot: HudState = { gold: 0, hits: 0, shots: 0, streak: 0, best: 0, powder: 100, armed: false, inCone: false, sailing: false, windDeg: 0 };
 
   function loop() {
     if (disposed) return;
@@ -1346,7 +1396,8 @@ export function createGame(
     armedCannon = null;
     if (sailing) {
       raycaster.setFromCamera(mouse, camera);
-      const hit = raycaster.ray.intersectPlane(planeY0, tmpV);
+      // hold the aim steady while the camera is being swung around
+      const hit = orbitDrag || ldrag ? null : raycaster.ray.intersectPlane(planeY0, tmpV);
       if (hit) {
         const pw = player.g.getWorldPosition(tmpV2);
         tmpV.sub(pw);
@@ -1377,33 +1428,33 @@ export function createGame(
       c.flash.material.opacity = c.flashT > 0 ? c.flashT / 0.1 : 0;
       c.pitchG.position.z = -0.42 * c.recoil;
       if (c === armedCannon) {
-        const mw = c.muzzle.getWorldPosition(tmpV);
-        const dx = aimPoint.x - mw.x;
-        const dz = aimPoint.z - mw.z;
+        const aw = c.anchor.getWorldPosition(tmpV3);
+        const dx = aimPoint.x - aw.x;
+        const dz = aimPoint.z - aw.z;
         const d = Math.hypot(dx, dz);
         const baseYaw = c.side > 0 ? 0 : Math.PI;
-        c.yawTarget = clamp(lerpAngle(0, Math.atan2(dx, dz) - baseYaw, 1), -1.05, 1.05);
-        c.elev = elevFor(clamp(d, 4, 46), mw.y);
-        c.barrelMat.emissive.setHex(0xe8b34b);
+        const delta = angDelta(Math.atan2(dx, dz), baseYaw);
+        c.inCone = Math.abs(delta) <= CANNON_TRAVERSE + 0.08;
+        c.yawTarget = clamp(delta, -CANNON_TRAVERSE, CANNON_TRAVERSE);
+        c.elev = elevFor(clamp(d, 4, 46), aw.y);
+        c.barrelMat.emissive.setHex(c.inCone ? 0xe8b34b : 0xc8502e);
         c.barrelMat.emissiveIntensity = 0.22 + Math.sin(time * 6) * 0.12;
       } else {
-        // idle: lazily track the nearest target barrel on this side
+        // idle: lazily track the nearest target barrel that lies inside this gun's arc
+        const baseYaw = c.side > 0 ? 0 : Math.PI;
         let bd = Infinity;
-        let bx = 0;
-        let bz = 0;
+        let bdelta = 0;
         for (const b of barrels) {
           if (!b.alive || Math.sign(b.g.position.z) !== c.side) continue;
+          const delta = angDelta(Math.atan2(b.g.position.x - c.localPos.x, b.g.position.z - c.localPos.z), baseYaw);
+          if (Math.abs(delta) > CANNON_TRAVERSE) continue;
           const d = Math.hypot(b.g.position.x - c.localPos.x, b.g.position.z - c.localPos.z);
           if (d < bd) {
             bd = d;
-            bx = b.g.position.x;
-            bz = b.g.position.z;
+            bdelta = delta;
           }
         }
-        if (bd < Infinity) {
-          const baseYaw = c.side > 0 ? 0 : Math.PI;
-          c.yawTarget = clamp(lerpAngle(0, Math.atan2(bx - c.localPos.x, bz - c.localPos.z) - baseYaw, 1), -1.05, 1.05);
-        }
+        if (bd < Infinity) c.yawTarget = clamp(bdelta, -CANNON_TRAVERSE, CANNON_TRAVERSE);
         c.elev = lerp(c.elev, 0.16, dt * 2);
         c.barrelMat.emissiveIntensity = Math.max(0, c.barrelMat.emissiveIntensity - dt * 2);
       }
@@ -1416,13 +1467,25 @@ export function createGame(
       reticle.visible = true;
       reticlePos.lerp(tmpV.set(aimPoint.x, waveH(aimPoint.x, aimPoint.z, time) + 0.16, aimPoint.z), Math.min(1, dt * 10));
       reticle.position.copy(reticlePos);
-      const armed = !!armedCannon;
-      const col = armed ? 0xe8b34b : 0xd8543e;
+      // gold = locked and in arc · hot red = gun can't train that far · dull = no gun in reach
+      const col = armedCannon ? (armedCannon.inCone ? 0xe8b34b : 0xff5a3c) : 0xb0503f;
       (reticle.children[0] as THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>).material.color.setHex(col);
       (reticle.children[1] as THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>).material.color.setHex(col);
       const s = 1 + Math.sin(time * 6) * 0.09;
       reticle.scale.setScalar(s);
-    } else reticle.visible = false;
+
+      fanMesh.visible = !!armedCannon;
+      if (armedCannon) {
+        const aw = armedCannon.anchor.getWorldPosition(tmpV3);
+        fanMesh.position.set(aw.x, waveH(aw.x, aw.z, time) + 0.42, aw.z);
+        fanMesh.rotation.y = armedCannon.side > 0 ? 0 : Math.PI;
+        (fanMesh.material as THREE.MeshBasicMaterial).color.setHex(armedCannon.inCone ? 0xe8b34b : 0xd8543e);
+        (fanMesh.material as THREE.MeshBasicMaterial).opacity = 0.08 + Math.sin(time * 3) * 0.02;
+      }
+    } else {
+      reticle.visible = false;
+      fanMesh.visible = false;
+    }
 
     /* cannonballs */
     for (let i = balls.length - 1; i >= 0; i--) {
@@ -1536,6 +1599,7 @@ export function createGame(
       hudSnapshot.best = best;
       hudSnapshot.powder = powder;
       hudSnapshot.armed = !!armedCannon;
+      hudSnapshot.inCone = !!armedCannon && armedCannon.inCone;
       hudSnapshot.sailing = sailing;
       hudSnapshot.windDeg = Math.sin(time * 0.05) * 26 + 8;
       onHud({ ...hudSnapshot });

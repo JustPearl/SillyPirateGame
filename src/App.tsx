@@ -66,7 +66,7 @@ interface Toast extends ToastMsg {
   id: number;
 }
 
-const INITIAL_HUD: HudState = { gold: 0, hits: 0, shots: 0, streak: 0, best: 0, powder: 100, armed: false, sailing: false, windDeg: 0 };
+const INITIAL_HUD: HudState = { gold: 0, hits: 0, shots: 0, streak: 0, best: 0, powder: 100, armed: false, inCone: false, sailing: false, windDeg: 0 };
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -185,13 +185,23 @@ export default function App() {
           {/* contextual fire hint */}
           <div className="pointer-events-none absolute bottom-6 left-1/2 z-20 -translate-x-1/2">
             <div
-              className={`panel flex items-center gap-3 px-5 py-2.5 ${hud.armed ? "anim-hint" : ""}`}
-              style={{ borderColor: hud.armed ? "rgba(232,179,75,0.8)" : "rgba(216,84,62,0.55)" }}
+              className={`panel flex items-center gap-3 px-5 py-2.5 ${hud.armed && hud.inCone ? "anim-hint" : ""}`}
+              style={{
+                borderColor: hud.armed
+                  ? hud.inCone
+                    ? "rgba(232,179,75,0.8)"
+                    : "rgba(255,90,60,0.75)"
+                  : "rgba(216,84,62,0.55)",
+              }}
             >
               <CannonIcon className="h-6 w-6" />
-              {hud.armed ? (
+              {hud.armed && hud.inCone ? (
                 <span className="font-display text-2xl tracking-wide text-goldhi">
                   Loose! <span className="text-base text-foam/70">— click or</span> <span className="kbd">SPACE</span>
+                </span>
+              ) : hud.armed ? (
+                <span className="text-sm font-extrabold tracking-wide text-[#ff8a6a]">
+                  Out of the gun's arc — bear off toward the gold wedge
                 </span>
               ) : (
                 <span className="text-sm font-bold tracking-wide text-foam/80">
@@ -210,7 +220,7 @@ export default function App() {
                 <li><span className="kbd">SHIFT</span> sprint · <span className="kbd">MOUSE</span> aim</li>
                 <li><span className="kbd">CLICK</span> / <span className="kbd">SPACE</span> fire cannon</li>
                 <li><span className="kbd">R</span> rally the crew</li>
-                <li><span className="kbd">R-DRAG</span> look · <span className="kbd">WHEEL</span> zoom</li>
+                <li><span className="kbd">DRAG</span> swing camera · <span className="kbd">WHEEL</span> zoom</li>
               </ul>
             </div>
           </div>
@@ -271,9 +281,13 @@ export default function App() {
                   <li className="flex items-center justify-between gap-2">Aim the shot <span className="kbd">MOUSE</span></li>
                   <li className="flex items-center justify-between gap-2">Fire <span><span className="kbd">CLICK</span> <span className="kbd">SPACE</span></span></li>
                   <li className="flex items-center justify-between gap-2">Rally crew <span className="kbd">R</span></li>
-                  <li className="flex items-center justify-between gap-2">Orbit / zoom <span><span className="kbd">R-DRAG</span> <span className="kbd">WHEEL</span></span></li>
+                  <li className="flex items-center justify-between gap-2">Swing camera <span className="kbd">DRAG</span></li>
+                  <li className="flex items-center justify-between gap-2">Zoom <span className="kbd">WHEEL</span></li>
                 </ul>
                 <div className="mt-3 border-t border-gold/20 pt-2 text-[11px] font-medium text-foam/55">
+                  Each broadside piece trains only <span className="text-gold">±45° off the beam</span> — the gold wedge marks your arc.
+                </div>
+                <div className="mt-2 border-t border-gold/20 pt-2 text-[11px] font-medium text-foam/55">
                   Step within reach of a rail cannon — it glows gold when it's yours.
                 </div>
               </div>
