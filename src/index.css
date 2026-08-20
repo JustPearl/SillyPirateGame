@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Pirata One", "Georgia", serif;
+  --font-body: "Alegreya Sans", "Trebuchet MS", sans-serif;
+  --color-abyss: #04161f;
+  --color-deep: #062330;
+  --color-tide: #0d3a4a;
+  --color-foam: #eaf6ef;
+  --color-parch: #f0dcae;
+  --color-gold: #e8b34b;
+  --color-goldhi: #ffd98a;
+  --color-blood: #b23a2e;
+  --color-timber: #3a2417;
+}
+
+html,
+body {
+  font-family: var(--font-body);
+  color: var(--color-foam);
+  -webkit-font-smoothing: antialiased;
+}
+
+canvas.game-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes wheel-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes toast-in {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.94); }
+  12% { opacity: 1; transform: translateY(0) scale(1); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes hint-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 179, 75, 0.55); }
+  60% { box-shadow: 0 0 0 9px rgba(232, 179, 75, 0); }
+}
+@keyframes flicker {
+  0%, 100% { opacity: 1; }
+  47% { opacity: 0.86; }
+  52% { opacity: 0.97; }
+  58% { opacity: 0.8; }
+}
+@keyframes compass-jitter {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(2deg); }
+  75% { transform: rotate(-2deg); }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.anim-wheel { animation: wheel-spin 26s linear infinite; transform-origin: 50% 50%; }
+.anim-bob { animation: bob 3.4s ease-in-out infinite; }
+.anim-toast { animation: toast-in 2.7s ease forwards; }
+.anim-hint { animation: hint-pulse 1.5s ease-out infinite; }
+.anim-flicker { animation: flicker 3.1s linear infinite; }
+.anim-rise { animation: rise-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+
+/* ---------- HUD chrome ---------- */
+.panel {
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 220, 150, 0.025) 0 2px, transparent 2px 4px),
+    linear-gradient(165deg, rgba(10, 42, 54, 0.92), rgba(5, 24, 33, 0.94));
+  border: 1px solid rgba(232, 179, 75, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 217, 138, 0.14),
+    0 10px 28px rgba(0, 0, 0, 0.55);
+  position: relative;
+}
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(232, 179, 75, 0.75);
+  background: #0a2a36;
+}
+.panel::before { top: -4px; left: -4px; transform: rotate(45deg); }
+.panel::after { bottom: -4px; right: -4px; transform: rotate(45deg); }
+
+.kbd {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--color-goldhi);
+  background: linear-gradient(180deg, #123c4c, #0a2836);
+  border: 1px solid rgba(232, 179, 75, 0.5);
+  border-bottom-width: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.btn-sail {
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+  color: #2b1608;
+  background: linear-gradient(180deg, #ffd98a 0%, #e8b34b 45%, #b97f24 100%);
+  border: 2px solid #6b4310;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(90, 45, 0, 0.35),
+    0 8px 22px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-sail:hover {
+  transform: translateY(-2px) scale(1.03);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(90, 45, 0, 0.35),
+    0 14px 30px rgba(0, 0, 0, 0.6),
+    0 0 26px rgba(232, 179, 75, 0.35);
+}
+.btn-sail:active { transform: translateY(1px) scale(0.99); }
+
+.title-carve {
+  color: var(--color-goldhi);
+  text-shadow:
+    0 1px 0 #7a4c12,
+    0 2px 0 #5d3a0e,
+    0 3px 0 #452a09,
+    0 5px 14px rgba(0, 0, 0, 0.75),
+    0 0 42px rgba(232, 179, 75, 0.28);
+}
+
+.vignette {
+  background:
+    radial-gradient(ellipse 120% 90% at 50% 42%, transparent 55%, rgba(2, 12, 18, 0.55) 100%),
+    linear-gradient(180deg, rgba(2, 12, 18, 0.28), transparent 18%, transparent 82%, rgba(2, 12, 18, 0.5));
+}
