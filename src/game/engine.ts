@@ -47,6 +47,17 @@ const lerpAngle = (a: number, b: number, t: number) => {
   return a + d * t;
 };
 
+/** Ballistics: v=30, g=20. Flat-root launch elevation for a target `d` away
+ *  horizontally and `h` below the muzzle (negative theta = depressed shot). */
+const BALL_V2 = 900;
+const BALL_G = 20;
+function elevFor(d: number, h: number) {
+  const A = (BALL_G * d * d) / (2 * BALL_V2);
+  const disc = d * d - 4 * A * (A - h);
+  const tanT = (d - Math.sqrt(Math.max(disc, 0))) / (2 * A);
+  return Math.atan(clamp(tanT, -0.9, 1.35));
+}
+
 /** JS mirror of the GLSL wave field — must match the ocean shader exactly. */
 function waveH(x: number, z: number, t: number) {
   return (
@@ -947,21 +958,21 @@ export function createGame(
     const mw = c.muzzle.getWorldPosition(tmpV).clone();
     const dx = aim.x - mw.x;
     const dz = aim.z - mw.z;
-    let d = Math.hypot(dx, dz);
+    const hd = Math.max(Math.hypot(dx, dz), 0.001);
+    const d = clamp(hd, 4, 46);
+    const theta = elevFor(d, mw.y - aim.y);
     const v = 30;
-    const grav = 20;
-    d = clamp(d, 4, (v * v) / grav - 2);
-    const sin2 = clamp((grav * d) / (v * v), 0, 0.96);
-    const theta = 0.5 * Math.asin(sin2);
-    const nx = dx / Math.max(Math.hypot(dx, dz), 0.001);
-    const nz = dz / Math.max(Math.hypot(dx, dz), 0.001);
+    const nx = dx / hd;
+    const nz = dz / hd;
     const jit = 0.012;
     const vel = new THREE.Vector3(
       nx * Math.cos(theta) * v + (Math.random() - 0.5) * jit * v,
       Math.sin(theta) * v,
       nz * Math.cos(theta) * v + (Math.random() - 0.5) * jit * v
     );
-    balls.push({ mesh: newCannonball(), vel, alive: true, trailT: 0 });
+    const ball = newCannonball();
+    ball.position.copy(mw);
+    balls.push({ mesh: ball, vel, alive: true, trailT: 0 });
     c.cooldown = 1.5;
     c.recoil = 1;
     c.flashT = 0.1;
@@ -1372,8 +1383,7 @@ export function createGame(
         const d = Math.hypot(dx, dz);
         const baseYaw = c.side > 0 ? 0 : Math.PI;
         c.yawTarget = clamp(lerpAngle(0, Math.atan2(dx, dz) - baseYaw, 1), -1.05, 1.05);
-        const sin2 = clamp((20 * clamp(d, 4, 43)) / 900, 0, 0.96);
-        c.elev = 0.5 * Math.asin(sin2);
+        c.elev = elevFor(clamp(d, 4, 46), mw.y);
         c.barrelMat.emissive.setHex(0xe8b34b);
         c.barrelMat.emissiveIntensity = 0.22 + Math.sin(time * 6) * 0.12;
       } else {
